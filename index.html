@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aplikacja Toruń</title>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.css" />
+
+    <style>
+        :root { --primary: #3b82f6; --dark: #0f172a; --bg: #ffffff; }
+        body { margin: 0; font-family: 'Segoe UI', sans-serif; display: flex; height: 100vh; background: var(--dark); overflow: hidden; }
+
+        aside { width: 340px; background: var(--bg); padding: 24px; display: flex; flex-direction: column; gap: 20px; box-shadow: 4px 0 20px rgba(0,0,0,0.2); z-index: 1000; overflow-y: auto; }
+        h2 { margin: 0; color: var(--dark); font-size: 1.4rem; }
+        .label { font-size: 0.75rem; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 8px; display: block; }
+
+        .btn-group { display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: 8px; }
+        .btn { flex: 1; padding: 10px; border: none; background: transparent; cursor: pointer; border-radius: 6px; font-weight: 600; color: #475569; transition: 0.2s; }
+        .btn.active { background: white; color: var(--primary); box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+
+        #poi-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 0; flex-grow: 1; display: flex; flex-direction: column; overflow: hidden; }
+        .poi-header-total { padding: 16px; border-bottom: 1px solid #e2e8f0; background: #fff; }
+        .poi-total { font-size: 1.5rem; font-weight: 800; color: var(--primary); }
+        .poi-list-container { overflow-y: auto; flex-grow: 1; padding: 10px; }
+
+        .category-group { margin-bottom: 8px; border: 1px solid #e2e8f0; border-radius: 6px; background: white; overflow: hidden; }
+        .category-header { padding: 10px 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 0.9rem; background: #f1f5f9; color: #334155; transition: background 0.2s; }
+        .category-header:hover { background: #e2e8f0; }
+        .category-header::after { content: '▼'; font-size: 0.7rem; transition: transform 0.2s; }
+        .category-group.active .category-header::after { transform: rotate(180deg); }
+        .category-content { display: none; padding: 0; list-style: none; margin: 0; }
+        .category-group.active .category-content { display: block; }
+        .poi-item { padding: 10px 12px; border-top: 1px solid #f1f5f9; cursor: pointer; transition: background 0.2s; }
+        .poi-item:hover { background: #f8fafc; }
+        .poi-name { font-weight: 600; font-size: 0.85rem; display: block; color: var(--dark); }
+        .poi-address { font-size: 0.75rem; color: #64748b; display: block; margin-top: 2px; }
+        .poi-action { font-size: 0.7rem; color: var(--primary); font-weight: 600; margin-top: 4px; display: block; }
+
+        .legend-box { margin-top: auto; padding-top: 20px; border-top: 1px solid #e2e8f0; }
+        .gradient-bar { height: 12px; background: linear-gradient(to right, hsl(120, 90%, 45%), hsl(60, 90%, 45%), hsl(0, 90%, 45%)); border-radius: 6px; margin: 8px 0; }
+        .legend-labels { display: flex; justify-content: space-between; font-size: 0.75rem; color: #64748b; }
+
+        #map { flex-grow: 1; height: 100%; }
+        #loader { position: absolute; top: 20px; right: 20px; background: white; padding: 12px 24px; border-radius: 30px; display: none; align-items: center; gap: 10px; z-index: 2000; box-shadow: 0 4px 10px rgba(0,0,0,0.1); font-weight: 600; color: var(--dark); }
+        .spin { width: 18px; height: 18px; border: 3px solid #cbd5e1; border-top-color: var(--primary); border-radius: 50%; animation: s 0.8s infinite linear; }
+        @keyframes s { to { transform: rotate(360deg); } }
+        .popup-btn { background: var(--primary); color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; margin-top: 8px; width: 100%; font-weight: 600; }
+
+        .poi-icon {
+            background: transparent !important;
+            border: none !important;
+            filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5));
+        }
+
+        #zoom-alert {
+            position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.9); color: white; padding: 10px 20px;
+            border-radius: 30px; font-size: 0.9rem; pointer-events: none; opacity: 0; transition: opacity 0.3s;
+            z-index: 1000; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+        #zoom-alert.visible { opacity: 1; }
+    </style>
+</head>
+<body>
+
+    <aside>
+        <div>
+            <h2>Zasięg dróg Toruń</h2>
+            <p style="margin:0; font-size:0.85rem; color:#64748b">Wersja 1.2</p>
+        </div>
+        <div>
+            <span class="label">Czas podróży</span>
+            <div class="btn-group" id="time-opts">
+                <button class="btn" data-v="10">10 min</button>
+                <button class="btn active" data-v="15">15 min</button>
+                <button class="btn" data-v="20">20 min</button>
+            </div>
+        </div>
+        <div>
+            <span class="label">Ruch</span>
+            <div class="btn-group" id="traffic-opts">
+                <button class="btn active" data-v="quiet">Niski</button>
+                <button class="btn" data-v="moderate">Wzmożony</button>
+                <button class="btn" data-v="peak">Godziny szczytu</button>
+            </div>
+        </div>
+        <div id="poi-box">
+            <div class="poi-header-total">
+                <span class="label">Znalezione obiekty</span>
+                <span class="poi-total" id="poi-count">0</span>
+            </div>
+            <div id="poi-list-container" class="poi-list-container">
+                <p style="color:#94a3b8; text-align:center; margin-top:20px;">Wskaż punkt na mapie...</p>
+            </div>
+        </div>
+        <div class="legend-box">
+            <span class="label">Czas dojazdu (Legenda)</span>
+            <div class="gradient-bar"></div>
+            <div class="legend-labels">
+                <span>Start</span>
+                <span id="mid-legend">7.5 min</span>
+                <span id="max-legend">15 min</span>
+            </div>
+        </div>
+    </aside>
+
+    <div style="position: relative; flex-grow: 1;">
+        <div id="loader"><div class="spin"></div> Przetwarzanie...</div>
+        <div id="zoom-alert">🔍 Przybliż mocno mapę (1:2000), aby zobaczyć POI</div>
+        <div id="map"></div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.js"></script>
+
+    <script>
+        const TORUN_BOUNDS = [[52.90, 18.40], [53.15, 18.85]];
+        const map = L.map('map', { maxBounds: TORUN_BOUNDS, maxBoundsViscosity: 1.0, minZoom: 11, zoomControl: false }).setView([53.0138, 18.5984], 13);
+        L.control.zoom({ position: 'bottomright' }).addTo(map);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OSM & Carto', maxZoom: 20 }).addTo(map);
+
+        async function loadCityBoundary() {
+            try {
+                const res = await fetch('http://127.0.0.1:8000/api/boundary');
+                if (!res.ok) throw new Error("Błąd pobierania granic");
+                const data = await res.json();
+
+                L.geoJSON(data, {
+                    style: {
+                        color: '#8000FF',
+                        weight: 2.5,
+                        opacity: 0.8,
+                        fill: false
+                    },
+                    interactive: false
+                }).addTo(map);
+
+                console.log("Granice miasta załadowane.");
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        loadCityBoundary();
+
+        L.Control.geocoder({ defaultMarkGeocode: false, placeholder: "Adres w Toruniu..." })
+        .on('markgeocode', function(e) {
+            const center = e.geocode.center;
+            if (map.getBounds().contains(center)) { map.setView(center, 18); handleInput(center); }
+            else { alert("Poza granicami!"); }
+        }).addTo(map);
+
+        const canvasRenderer = L.canvas({ padding: 0.5 });
+        const routeLayer = L.layerGroup().addTo(map);
+        const poiLayer = L.layerGroup();
+        const naviLayer = L.layerGroup().addTo(map);
+        let centerMarker = null, lastPos = null;
+        let config = { minutes: 15, traffic: 'quiet' };
+
+        document.querySelectorAll('.btn').forEach(b => {
+            b.addEventListener('click', () => {
+                b.parentElement.querySelectorAll('.btn').forEach(x => x.classList.remove('active'));
+                b.classList.add('active');
+                if (b.parentElement.id === 'time-opts') {
+                    config.minutes = parseInt(b.dataset.v);
+                    document.getElementById('max-legend').innerText = config.minutes + ' min';
+                    document.getElementById('mid-legend').innerText = config.minutes/2 + ' min';
+                } else config.traffic = b.dataset.v;
+                if (centerMarker) fetchData(centerMarker.getLatLng());
+            });
+        });
+
+        map.on('click', e => handleInput(e.latlng));
+
+        function handleInput(latlng) {
+            lastPos = latlng;
+            naviLayer.clearLayers();
+            if (centerMarker) map.removeLayer(centerMarker);
+            centerMarker = L.circleMarker(latlng, { radius: 7, color: '#3b82f6', fillColor:'white', fillOpacity:1, weight:3 }).addTo(map);
+            fetchData(latlng);
+        }
+
+        async function drawRoute(destLat, destLng) {
+            if (!lastPos) return;
+            document.getElementById('loader').style.display = 'flex';
+            naviLayer.clearLayers();
+            try {
+                const res = await fetch('http://127.0.0.1:8000/api/route', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ start_lat: lastPos.lat, start_lng: lastPos.lng, end_lat: destLat, end_lng: destLng })
+                });
+                const data = await res.json();
+                if (data.error) throw new Error(data.error);
+                const poly = L.polyline(data.geometry, { color: '#2563eb', weight: 6, opacity: 0.9, dashArray: '10, 10', lineCap: 'round' }).addTo(naviLayer);
+                map.fitBounds(poly.getBounds(), { padding: [50, 50] });
+            } catch (e) { console.error(e); alert("Błąd wyznaczania trasy."); }
+            finally { document.getElementById('loader').style.display = 'none'; }
+        }
+
+        async function fetchData(coords) {
+            document.getElementById('loader').style.display = 'flex';
+            routeLayer.clearLayers(); poiLayer.clearLayers();
+            const listContainer = document.getElementById('poi-list-container');
+            listContainer.innerHTML = '';
+
+            try {
+                const res = await fetch('http://127.0.0.1:8000/api/calculate', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ lat: coords.lat, lng: coords.lng, minutes: config.minutes, traffic: config.traffic })
+                });
+                const data = await res.json();
+
+                if (data.error) {
+                    alert(data.error);
+                    // Usuń marker, bo punkt jest nieprawidłowy
+                    if (centerMarker) map.removeLayer(centerMarker);
+                    centerMarker = null;
+                    lastPos = null;
+                    document.getElementById('poi-count').innerText = "0";
+                    return;
+                }
+
+                data.segments.forEach(s => {
+                    L.polyline(s.c, { color: `hsl(${(1.0 - s.f) * 120}, 90%, 45%)`, weight: 3, opacity: 0.6, renderer: canvasRenderer, interactive: false }).addTo(routeLayer);
+                });
+
+                const groups = {};
+                let total = 0;
+                const icons = {'school':'🎓','pharmacy':'💊','supermarket':'🛒','convenience':'🏪','cafe':'☕','restaurant':'🍴'};
+
+                data.pois.forEach(p => {
+                    total++;
+                    const cat = p.display_category;
+                    if (!groups[cat]) groups[cat] = [];
+                    groups[cat].push(p);
+
+                    const iconChar = icons[p.type] || '📍';
+                    const marker = L.marker([p.lat, p.lng], {
+                        icon: L.divIcon({ className: 'poi-icon', html: `<div style="font-size:24px;">${iconChar}</div>`, iconSize: [30,30] })
+                    });
+
+                    marker.bindPopup(`<b>${p.name}</b><br><small>${p.address}</small><br><button class="popup-btn" onclick="drawRoute(${p.lat}, ${p.lng})">🚗 Prowadź</button>`);
+                    marker.addTo(poiLayer);
+                });
+
+                document.getElementById('poi-count').innerText = total;
+
+                if (total === 0) {
+                    listContainer.innerHTML = '<p style="color:#94a3b8; text-align:center; margin-top:20px;">Brak punktów w zasięgu</p>';
+                } else {
+                    Object.keys(groups).sort().forEach(cat => {
+                        const count = groups[cat].length;
+                        const groupDiv = document.createElement('div'); groupDiv.className = 'category-group';
+                        const header = document.createElement('div'); header.className = 'category-header';
+                        header.innerHTML = `<span>${cat}</span> <span style="font-size:0.8rem; background:#cbd5e1; padding:2px 6px; border-radius:10px;">${count}</span>`;
+                        const content = document.createElement('ul'); content.className = 'category-content';
+                        groups[cat].forEach(p => {
+                            const li = document.createElement('li'); li.className = 'poi-item';
+                            li.innerHTML = `<span class="poi-name">${p.name}</span><span class="poi-address">🏠 ${p.address}</span><span class="poi-action">➜ Wyznacz trasę</span>`;
+                            li.onclick = () => drawRoute(p.lat, p.lng);
+                            content.appendChild(li);
+                        });
+                        header.onclick = () => groupDiv.classList.toggle('active');
+                        groupDiv.appendChild(header); groupDiv.appendChild(content);
+                        listContainer.appendChild(groupDiv);
+                    });
+                }
+                handleZoom();
+
+            } catch (e) { console.error(e); }
+            finally { document.getElementById('loader').style.display = 'none'; }
+        }
+
+        const ZOOM_THRESHOLD = 18;
+
+        function handleZoom() {
+            const z = map.getZoom();
+            const alert = document.getElementById('zoom-alert');
+
+            if (poiLayer.getLayers().length > 0) {
+                if (z >= ZOOM_THRESHOLD) {
+                    if (!map.hasLayer(poiLayer)) map.addLayer(poiLayer);
+                    alert.classList.remove('visible');
+                } else {
+                    if (map.hasLayer(poiLayer)) map.removeLayer(poiLayer);
+                    alert.classList.add('visible');
+                    setTimeout(() => alert.classList.remove('visible'), 4000);
+                }
+            }
+        }
+        map.on('zoomend', handleZoom);
+    </script>
+</body>
+</html>
